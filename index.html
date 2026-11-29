@@ -388,6 +388,19 @@
   .contact-alt a{ color:var(--accent); }
   .form-status{ margin-top:14px; font-size:13.5px; font-family:var(--mono); display:none; }
   .form-status.show{ display:block; }
+  .form-status a{ color:var(--accent); }
+  .form-status.is-error{ color:#e08b7a; }
+  .hp-field{
+    position:absolute !important;
+    width:1px !important;
+    height:1px !important;
+    padding:0 !important;
+    margin:-1px !important;
+    overflow:hidden !important;
+    clip:rect(0,0,0,0) !important;
+    white-space:nowrap !important;
+    border:0 !important;
+  }
 
   /* ---------- FINAL CTA ---------- */
   .final-cta{ text-align:left; padding:140px 0; border-top:1px solid var(--border-soft); }
@@ -1049,7 +1062,11 @@
           <a href="https://contra.com/lawrance_babu_ujxwj7qm" rel="noopener noreferrer" target="_blank"><span>Contra</span>contra.com/lawrance_babu_ujxwj7qm</a>
         </div>
       </div>
-      <form class="reveal" id="contactForm" action="mailto:lawrance1020@gmail.com" method="post" enctype="text/plain">
+      <form class="reveal" id="contactForm" action="#contact" method="post">
+        <div class="hp-field" aria-hidden="true">
+          <label for="cf-honey">Website</label>
+          <input id="cf-honey" type="text" name="_honey" tabindex="-1" autocomplete="off">
+        </div>
         <div class="field-row">
           <div class="field"><label for="cf-name">Name</label><input id="cf-name" name="name" type="text" required></div>
           <div class="field"><label for="cf-email">Email</label><input id="cf-email" name="email" type="email" required></div>
@@ -1081,7 +1098,7 @@
         </div>
         <div class="field"><label for="cf-details">Project details</label><textarea id="cf-details" name="details" rows="5" required placeholder="What are you trying to build?"></textarea></div>
         <button type="submit" class="btn btn-primary" id="cfSubmit">Start the conversation <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
-        <div class="form-status" id="formStatus"></div>
+        <div class="form-status" id="formStatus" role="status" aria-live="polite"></div>
       </form>
     </div>
   </div>
@@ -1210,10 +1227,30 @@
   });
 
 
-  // Contact form — opens the user's mail app (no third-party endpoint)
+  // Contact form — posts to FormSubmit so messages arrive by email
   var form = document.getElementById('contactForm');
   var status = document.getElementById('formStatus');
   var submitBtn = document.getElementById('cfSubmit');
+  var FORM_EMAIL = 'lawrance1020@gmail.com';
+  var MAILTO = 'mailto:' + FORM_EMAIL;
+
+  function setFormStatus(kind, message, offerMailto){
+    if(!status) return;
+    status.textContent = '';
+    status.classList.add('show');
+    status.classList.toggle('is-error', kind === 'error');
+    status.style.color = kind === 'error' ? '' : 'var(--accent)';
+    status.appendChild(document.createTextNode(message));
+    if(offerMailto){
+      status.appendChild(document.createTextNode(' '));
+      var a = document.createElement('a');
+      a.href = MAILTO;
+      a.textContent = FORM_EMAIL;
+      status.appendChild(a);
+      status.appendChild(document.createTextNode('.'));
+    }
+  }
+
   if(form && submitBtn){
     form.addEventListener('submit', function(e){
       e.preventDefault();
@@ -1228,21 +1265,68 @@
       var budget = val('cf-budget');
       var timeline = val('cf-timeline');
       var details = val('cf-details');
-      var subject = 'Project enquiry' + (type ? ' — ' + type : '');
-      var body = 'Name: ' + name + '\nEmail: ' + email;
-      if(company) body += '\nCompany: ' + company;
-      if(type) body += '\nProject type: ' + type;
-      if(budget) body += '\nBudget: ' + budget;
-      if(timeline) body += '\nTimeline: ' + timeline;
-      if(details) body += '\n\n' + details;
-      var href = 'mailto:lawrance1020@gmail.com?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
-      form.setAttribute('data-last-mailto', href);
-      if(status){
-        status.textContent = 'Opening your email app…';
-        status.style.color = 'var(--accent)';
-        status.classList.add('show');
+      var honey = val('cf-honey');
+
+      if(!form.checkValidity() || !name || !email || !details){
+        if(form.reportValidity) form.reportValidity();
+        setFormStatus('error', 'Please fill in your name, email and project details.');
+        return;
       }
-      window.location.assign(href);
+
+      if(honey){
+        setFormStatus('ok', 'Thanks, your message was sent. I will reply to you by email.');
+        form.reset();
+        return;
+      }
+
+      var payload = {
+        name: name,
+        email: email,
+        company: company,
+        type: type,
+        budget: budget,
+        timeline: timeline,
+        details: details,
+        _subject: 'Project enquiry' + (type ? ' — ' + type : ''),
+        _template: 'table',
+        _captcha: 'false',
+        _replyto: email
+      };
+
+      submitBtn.disabled = true;
+      setFormStatus('ok', 'Sending…');
+
+      fetch('https://formsubmit.co/ajax/' + encodeURIComponent(FORM_EMAIL), {
+        method: 'POST',
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+      })
+      .then(function(res){
+        return res.text().then(function(text){
+          var data = null;
+          try { data = text ? JSON.parse(text) : null; } catch (err) { data = null; }
+          return { ok: res.ok, data: data };
+        });
+      })
+      .then(function(result){
+        var data = result.data || {};
+        var success = data.success === true || data.success === 'true';
+        if(result.ok && success){
+          setFormStatus('ok', 'Thanks, your message was sent. I will reply to you by email.');
+          form.reset();
+        } else {
+          setFormStatus('error', 'Something went wrong and the message was not sent. You can email me directly at', true);
+        }
+      })
+      .catch(function(){
+        setFormStatus('error', 'Something went wrong and the message was not sent. You can email me directly at', true);
+      })
+      .then(function(){
+        submitBtn.disabled = false;
+      });
     });
   }
 
